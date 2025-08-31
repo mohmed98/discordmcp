@@ -104,6 +104,10 @@ const ReadMessagesSchema = z.object({
   limit: z.number().min(1).max(100).default(50),
 });
 
+const ListChannelsSchema = z.object({
+  server: z.string().optional().describe('Server name or ID (optional if bot is only in one server)'),
+});
+
 // Create server instance
 const server = new Server(
   {
@@ -166,6 +170,20 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           required: ["channel"],
         },
       },
+      {
+        name: "list-channels",
+        description: "List all available Discord channels in a server",
+        inputSchema: {
+          type: "object",
+          properties: {
+            server: {
+              type: "string",
+              description: 'Server name or ID (optional if bot is only in one server)',
+            },
+          },
+          required: [],
+        },
+      },
     ],
   };
 });
@@ -206,6 +224,35 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [{
             type: "text",
             text: JSON.stringify(formattedMessages, null, 2),
+          }],
+        };
+      }
+
+      case "list-channels": {
+        const { server: guildIdentifier } = ListChannelsSchema.parse(args);
+        const guild = await findGuild(guildIdentifier);
+        
+        // Fetch channels to ensure we have the latest data
+        await guild.channels.fetch();
+        
+        const textChannels = guild.channels.cache
+          .filter((channel): channel is TextChannel => channel instanceof TextChannel)
+          .map(channel => ({
+            name: channel.name,
+            id: channel.id,
+            topic: channel.topic || null,
+            nsfw: channel.nsfw,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              server: guild.name,
+              channels: textChannels,
+              total: textChannels.length
+            }, null, 2),
           }],
         };
       }
